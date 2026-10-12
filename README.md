@@ -32,8 +32,31 @@ picked one.
 |---|---|
 | CI test isolation, you own the box | `level1-template/` |
 | Branch a live database, you have ZFS | `level2-zfs/` |
+| Same, Postgres in Docker | `level2-zfs/` with `IMAGE=postgres:18` |
 | Branch a live database, XFS/Btrfs replica | `level2-reflink-replica/` |
+| Kubernetes | Not covered here. CSI `VolumeSnapshot` (OpenEBS ZFS, LVM): branch = PVC from snapshot. |
 | RDS / Cloud SQL (no filesystem access) | None of these work. That's what managed vendors sell. |
+
+## Docker
+
+ZFS stays on the host; each branch is a container that mounts its own
+cloned dataset:
+
+```bash
+IMAGE=postgres:18 ./level2-zfs/branch-create.sh pgdata@nightly mybranch 5433
+./level2-zfs/branch-destroy.sh mybranch   # docker stop + rm, zfs destroy
+```
+
+Run as root (`zfs`, `docker`). The snapshot needs a self-contained
+PGDATA, ideally one seeded by the same image. A Debian-packaged cluster
+keeps its config in `/etc/postgresql` and won't start in a container.
+The port is bound to `127.0.0.1`; the branch is unsanitized until the
+script finishes. On failure the script tears the branch down.
+
+`level2-zfs/ci-branch.yaml` does the same in GitHub Actions, seed
+included. Containers are too slow to start for *per-test* isolation
+(seconds, versus 212ms for a template clone): one container per
+run, one cloned database per test.
 
 Not sure what your filesystem can do:
 
@@ -62,6 +85,13 @@ The scripts handle these. If you write your own, don't skip the list.
   data-corruption bugs; back on by default in OpenZFS 2.3). Without it
   FILE_COPY "works" but copies bytes: 3.3s and +468MiB instead of 0.56s
   and +0. `level2-zfs/setup-pool.sh` flips it.
+- **`postgres:18` moved `PGDATA`** from `/var/lib/postgresql/data` to
+  `/var/lib/postgresql/18/docker`. The recipes pass `-e PGDATA=/pgdata`
+  and mount there, so it doesn't matter. The image's major version must
+  match the data directory.
+- **The image chowns the data directory to uid 999** when started as
+  root. On a fresh branch that's harmless, but don't mount a dataset you
+  also start with host `pg_ctl`.
 - **Masking goes in the refresh job, not the template.** A clone lands on
   a CI runner in 200ms. `ALTER DATABASE ... ALLOW_CONNECTIONS false`
   blocks new connections but leaves attached sessions running.
@@ -82,7 +112,7 @@ Measured on my machines:
 ```
 compat/                 filesystem capability check
 level1-template/        template DB + pytest fixture for per-test clones
-level2-zfs/             pool setup, branch create/destroy, CI workflow
+level2-zfs/             pool setup, branch create/destroy (host or Docker), CI workflow
 level2-reflink-replica/ pause replica, reflink copy, promote
 ```
 

@@ -2,10 +2,16 @@
 # pool on the runner, seeds a @nightly snapshot, then branches per PR.
 # Split into two workflows and the pool won't survive between them:
 # runners are ephemeral.
+#
+# ZFS stays on the host; each container mounts a dataset.
 name: branch-per-pr
 
 on:
   pull_request:
+
+env:
+  PG_IMAGE: postgres:18
+  BRANCH: pgdata-${{ github.run_id }}
 
 jobs:
   test:
@@ -15,32 +21,32 @@ jobs:
 
       - name: Set up ZFS (file-backed, no spare device needed)
         run: |
+          sudo apt-get update -q
           sudo apt-get install -y zfsutils-linux
           sudo truncate -s 20G /zfs.img
           sudo zpool create -f tank /zfs.img
           sudo zfs set recordsize=8K tank
-          # off by default on Ubuntu 24.04's ZFS 2.2.x, see setup-pool.sh
+          # Only needed for Level 1 (FILE_COPY clones) on this pool; ZFS
+          # snapshots/clones below don't use it. Off by default on Ubuntu
+          # 24.04's ZFS 2.2.x, see setup-pool.sh.
           echo 1 | sudo tee /sys/module/zfs/parameters/zfs_bclone_enabled
 
       - name: Seed Postgres and take @nightly snapshot
         run: |
           sudo zfs create tank/pgdata
-          sudo chown postgres:postgres /tank/pgdata
-          sudo -u postgres initdb -D /tank/pgdata
-          sudo -u postgres pg_ctl start -D /tank/pgdata -o "-p 5432 -c archive_mode=off" -w
+          # Empty dataset: the image runs initdb. trust auth is CI-only.
+          docker run -d --name seed \
+            -e PGDATA=/pgdata -e POSTGRES_HOST_AUTH_METHOD=trust \
+            -v /tank/pgdata:/pgdata \
+            "$PG_IMAGE" -c archive_mode=off
+          timeout 60 bash -c 'until docker exec seed pg_isready -q -h 127.0.0.1; do sleep 1; done' \
+            || { docker logs seed; exit 1; }
           # load your schema + masked data here, then:
-          sudo -u postgres psql -p 5432 -c "CHECKPOINT;"
+          docker exec seed psql -U postgres -c "CHECKPOINT;"
           sudo zfs snapshot tank/pgdata@nightly
 
       - name: Branch per PR
-        run: |
-          sudo zfs clone tank/pgdata@nightly tank/pgdata-${{ github.run_id }}
-          sudo rm -f /tank/pgdata-${{ github.run_id }}/postmaster.pid
-          sudo -u postgres pg_ctl start \
-            -D /tank/pgdata-${{ github.run_id }} \
-            -o "-p 5433 -c archive_mode=off" \
-            -w
-          psql -p 5433 -U postgres postgres -f level2-zfs/sanitize.sql
+        run: sudo IMAGE="$PG_IMAGE" ./level2-zfs/branch-create.sh pgdata@nightly "$BRANCH" 5433
 
       - name: Run tests
         run: make test
@@ -49,6 +55,4 @@ jobs:
 
       - name: Destroy branch
         if: always()
-        run: |
-          sudo -u postgres pg_ctl stop -D /tank/pgdata-${{ github.run_id }} -m fast || true
-          sudo zfs destroy tank/pgdata-${{ github.run_id }} || true
+        run: sudo ./level2-zfs/branch-destroy.sh "$BRANCH" || true

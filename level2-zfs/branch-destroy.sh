@@ -10,6 +10,11 @@ if [ -z "$BRANCH" ]; then
     exit 1
 fi
 
-# if fast hangs on uncommitted transactions: swap -m fast for -m immediate
-pg_ctl stop -D "/$POOL/$BRANCH" -m fast 2>/dev/null || true
+if docker container inspect "$BRANCH" >/dev/null 2>&1; then
+    docker stop "$BRANCH" >/dev/null || true
+    docker rm "$BRANCH" >/dev/null
+else
+    # if fast hangs on uncommitted transactions: swap -m fast for -m immediate
+    pg_ctl stop -D "/$POOL/$BRANCH" -m fast 2>/dev/null || true
+fi
 zfs destroy "$POOL/$BRANCH"
