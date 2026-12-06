@@ -1,0 +1,21 @@
+# Copy to .github/workflows/. Cleans up branches whose PR is gone, and
+# branches from runners that died before tearing down. Skips when gh fails.
+name: sweep-branches
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  pull-requests: read
+
+jobs:
+  sweep:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo ./level2-zfs/pr-lifecycle/sweep-branches.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STALE_DAYS: "7"

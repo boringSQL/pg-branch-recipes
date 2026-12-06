@@ -1,0 +1,31 @@
+# Copy to .github/workflows/ on a self-hosted runner with the ZFS pool and
+# tank/pgdata@nightly snapshot already in place.
+name: branch-per-pr
+
+on:
+  pull_request:
+
+env:
+  PG_IMAGE: postgres:18
+
+jobs:
+  test:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Branch
+        id: branch
+        run: |
+          port=$(sudo IMAGE="$PG_IMAGE" ./level2-zfs/pr-lifecycle/branch-create.sh \
+            pgdata@nightly "pr-${{ github.event.number }}" "${{ github.event.number }}")
+          echo "port=$port" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        run: make test
+        env:
+          DATABASE_URL: postgresql://postgres@127.0.0.1:${{ steps.branch.outputs.port }}/myapp
+
+      - name: Destroy branch
+        if: always()
+        run: sudo ./level2-zfs/pr-lifecycle/branch-destroy.sh "pr-${{ github.event.number }}" || true

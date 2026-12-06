@@ -47,9 +47,14 @@ IMAGE=postgres:18 ./level2-zfs/branch-create.sh pgdata@nightly mybranch 5433
 ./level2-zfs/branch-destroy.sh mybranch   # docker stop + rm, zfs destroy
 ```
 
-Run as root (`zfs`, `docker`). The snapshot needs a self-contained
-PGDATA, ideally one seeded by the same image. A Debian-packaged cluster
-keeps its config in `/etc/postgresql` and won't start in a container.
+Run as root (`zfs`, `docker`). The host path also needs `PGBIN` and
+`sudo -u postgres`: `sudo` resets `PATH`, `pg_ctl` lives in
+`/usr/lib/postgresql/18/bin` on Debian, and `peer` auth rejects a root
+`psql`. `IMAGE=postgres:18` has neither problem.
+
+The snapshot needs a self-contained PGDATA, ideally one seeded by the
+same image. A Debian-packaged cluster keeps its config in
+`/etc/postgresql` and won't start in a container.
 The port is bound to `127.0.0.1`; the branch is unsanitized until the
 script finishes. On failure the script tears the branch down.
 
@@ -57,6 +62,20 @@ script finishes. On failure the script tears the branch down.
 included. Containers are too slow to start for *per-test* isolation
 (seconds, versus 212ms for a template clone): one container per
 run, one cloned database per test.
+
+For a shared CI box, `level2-zfs/pr-lifecycle/` wraps the same clone:
+a `flock`-guarded port from 5433, a state file per branch, sanitize
+before the port is printed, and a nightly sweep that leaves branches
+alone when `gh` fails.
+
+```bash
+port=$(sudo IMAGE=postgres:18 ./level2-zfs/pr-lifecycle/branch-create.sh \
+  pgdata@nightly pr-42 42)
+sudo ./level2-zfs/pr-lifecycle/branch-destroy.sh pr-42
+```
+
+`test-migration.sh` boots a clone, runs a migration file, prints the
+slowest statements from the log, and destroys the branch.
 
 Not sure what your filesystem can do:
 
@@ -113,6 +132,7 @@ Measured on my machines:
 compat/                 filesystem capability check
 level1-template/        template DB + pytest fixture for per-test clones
 level2-zfs/             pool setup, branch create/destroy (host or Docker), CI workflow
+level2-zfs/pr-lifecycle/ per-PR wrapper: port lock, state files, sweep, migration dry-run
 level2-reflink-replica/ pause replica, reflink copy, promote
 ```
 
@@ -123,11 +143,13 @@ root.
 ## TODOs
 
 - [ ] Share presentation
-- [ ] Srenghten managed solutions (like anonymization options)
+- [ ] Strengthen managed solutions (like anonymization options)
 
 ## Links
 
-TBD 
+TBD. Both posts go here once published:
+`boringsql.com/posts/diy-database-branching/` (draft as of 2026-11-29)
+and `boringsql.com/posts/instant-database-clones/`.
 
 
 ## License

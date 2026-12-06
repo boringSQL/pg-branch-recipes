@@ -1,20 +1,21 @@
--- Run once to create the template database.
--- After this, refresh-template.sh handles nightly reloads.
+-- run once; refresh-template.sh handles reloads after this
 
 CREATE DATABASE app_template;
 
 -- Load your data here, e.g.:
 -- \! pg_restore -d app_template /path/to/dump.dump
 
--- Run masking SQL here before freezing:
--- UPDATE app_template.users SET email = 'masked_' || id || '@example.com';
+-- VACUUM only sees the database you are connected to, hence the switch
+\c app_template
+VACUUM FREEZE ANALYZE;
+\c postgres
 
+-- masking happens in the refresh job; these rows land on CI runners
 ALTER DATABASE app_template IS_TEMPLATE true;
 ALTER DATABASE app_template ALLOW_CONNECTIONS false;
 
 -- ALLOW_CONNECTIONS false blocks new connections. Sessions already
 -- attached stay attached.
--- Masking runs in the refresh job, not here.
 
 -- The zero-sessions rule exists because I once patched this error down to
 -- a warning. The clone shares the cluster-wide pg_xact commit log, so a
