@@ -1,8 +1,8 @@
 # pg-branch-recipes
 
 Companion repo for my talk **DIY Database Branching** and the
-[boringsql.com](https://boringsql.com) article on instant clones in
-PostgreSQL 18. Everything here I've run myself.
+[How PostgreSQL branching works](https://boringsql.com/posts/how-postgresql-branching/)
+article on instant clones in PostgreSQL 18. Everything here I've run myself.
 
 > **Warning:** talk material, not a product. These scripts snapshot,
 > clone and delete Postgres data directories, mostly without asking.
@@ -147,9 +147,8 @@ root.
 
 ## Links
 
-TBD. Both posts go here once published:
-`boringsql.com/posts/diy-database-branching/` (draft as of 2026-11-29)
-and `boringsql.com/posts/instant-database-clones/`.
+- [How PostgreSQL branching works](https://boringsql.com/posts/how-postgresql-branching/)
+- [Instant database clones](https://boringsql.com/posts/instant-database-clones/)
 
 
 ## License
